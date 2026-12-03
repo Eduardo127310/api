@@ -1,14 +1,14 @@
-from database.database import consultar, executar
+from database.database import consultar, executar, escapar_like
 
 
 def listar(termo, pagina):
-    busca = "%" + termo + "%"
+    busca = "%" + escapar_like(termo) + "%"
     parametros = (busca, busca, busca)
 
     condicao = """
-        WHERE titulo LIKE %s
-        OR ingredientes LIKE %s
-        OR descricao LIKE %s
+        WHERE titulo LIKE %s ESCAPE '!'
+        OR ingredientes LIKE %s ESCAPE '!'
+        OR descricao LIKE %s ESCAPE '!'
     """
 
     total = consultar(
@@ -29,9 +29,18 @@ def listar(termo, pagina):
     return receitas, total
 
 
+def buscar(receita_id):
+    return consultar("""
+        SELECT r.*, u.nome AS autor
+        FROM receitas r
+        JOIN usuarios u ON u.id = r.usuario_id
+        WHERE r.id = %s
+    """, (receita_id,))
+
+
 def listar_por_usuario(usuario_id):
     return consultar(
-        "SELECT * FROM receitas WHERE usuario_id = %s",
+        "SELECT * FROM receitas WHERE usuario_id = %s ORDER BY id DESC",
         (usuario_id,)
     )
 

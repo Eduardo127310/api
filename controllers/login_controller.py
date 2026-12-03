@@ -1,6 +1,8 @@
 from flask import Blueprint, jsonify, request, session
-from werkzeug.security import check_password_hash
+from werkzeug.security import check_password_hash, generate_password_hash
 from models import usuario_model
+from utils.limitador import limitar
+from utils.validacao import validar_texto, validar_senha
 
 login = Blueprint("login", __name__)
 
@@ -9,25 +11,37 @@ login = Blueprint("login", __name__)
 #   GET    /api/sessao -> mostra quem está logado
 #   DELETE /api/sessao -> faz logout (apaga a sessão)
 
+# Hash de uma senha qualquer. É usado quando o e-mail não existe, para o servidor
+# gastar o mesmo tempo nos dois casos. Assim ninguém descobre quais e-mails existem
+# medindo o tempo da resposta.
+HASH_FALSO = generate_password_hash("senha-falsa-so-para-gastar-tempo")
+
 
 @login.route("/api/sessao", methods=["POST"])
+@limitar(5, 60)  # no máximo 5 tentativas por minuto por IP (freia ataque de força bruta)
 def entrar():
     dados = request.get_json(silent=True)
 
     if not isinstance(dados, dict):
         return jsonify(erro="Envie e-mail e senha em JSON."), 400
 
-    email = str(dados.get("email") or "").strip()
-    senha = str(dados.get("senha") or "")
+    email, erro_email = validar_texto(dados.get("email"), "e-mail", 1, 150)
+    senha = dados.get("senha")
+    erro_senha = validar_senha(senha)
 
-    if not email or not senha:
-        return jsonify(erro="Informe o e-mail e a senha."), 400
+    erros = [erro for erro in (erro_email, erro_senha) if erro]
 
-    usuario = usuario_model.buscar_por_email(email)
+    if erros:
+        return jsonify(erro=" ".join(erros)), 400
+
+    usuario = usuario_model.buscar_por_email(email.lower())
 
     # Compara a senha digitada com o hash salvo no banco.
     # A mensagem é a mesma nos dois casos para não revelar quais e-mails existem.
-    if not usuario or not check_password_hash(usuario[0]["senha"], senha):
+    hash_salvo = usuario[0]["senha"] if usuario else HASH_FALSO
+    senha_correta = check_password_hash(hash_salvo, senha)
+
+    if not usuario or not senha_correta:
         return jsonify(erro="E-mail ou senha inválidos."), 401
 
     session.clear()

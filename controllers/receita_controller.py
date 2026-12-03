@@ -1,22 +1,31 @@
 from flask import Blueprint, jsonify, request, session
 from models import receita_model
+from utils.limitador import limitar
+from utils.validacao import validar_texto, validar_pagina, validar_busca
 
 receitas = Blueprint("receitas", __name__)
 
-# Campos obrigatórios da receita e o tamanho máximo de cada um
+# Campos da receita: nome no JSON -> (nome para a mensagem, mínimo, máximo, várias linhas?)
 CAMPOS = {
-    "titulo": 150,
-    "descricao": 255,
-    "ingredientes": 2000,
-    "modo_preparo": 2000,
+    "titulo": ("título", 3, 150, False),
+    "descricao": ("descrição", 5, 255, False),
+    "ingredientes": ("ingredientes", 3, 2000, True),
+    "modo_preparo": ("modo de preparo", 5, 2000, True),
 }
 
 
-# GET: consulta (Projeto 1)
+# GET /api/receitas?busca=bolo&page=2
+# No padrão REST, o termo de busca é um filtro da coleção e vai na query string.
+# Antes era /api/receitas/busca/bolo, que tratava "busca" como se fosse um recurso.
 @receitas.route("/api/receitas")
-@receitas.route("/api/receitas/busca/<string:termo>")
-def listar(termo=""):
-    pagina = max(1, request.args.get("page", 1, type=int))
+def listar():
+    termo, erro_busca = validar_busca(request.args.get("busca"), "busca")
+    pagina, erro_pagina = validar_pagina(request.args.get("page"))
+
+    erros = [erro for erro in (erro_busca, erro_pagina) if erro]
+
+    if erros:
+        return jsonify(erro=" ".join(erros)), 400
 
     resultado, total = receita_model.listar(termo, pagina)
 
@@ -27,8 +36,20 @@ def listar(termo=""):
     )
 
 
-# POST: inserção (Projeto 2) - só para usuário logado
+# GET /api/receitas/3: uma receita específica
+@receitas.route("/api/receitas/<int:receita_id>")
+def buscar(receita_id):
+    receita = receita_model.buscar(receita_id)
+
+    if not receita:
+        return jsonify(erro="Receita não encontrada."), 404
+
+    return jsonify(receita[0])
+
+
+# POST /api/receitas: só para usuário logado
 @receitas.route("/api/receitas", methods=["POST"])
+@limitar(10, 60)  # no máximo 10 receitas por minuto por IP
 def inserir():
     # Controle de permissão
     if "usuario_id" not in session:
@@ -43,15 +64,13 @@ def inserir():
     receita = {}
     erros = []
 
-    for campo, limite in CAMPOS.items():
-        valor = str(dados.get(campo) or "").strip()
+    for campo, (rotulo, minimo, maximo, varias_linhas) in CAMPOS.items():
+        valor, erro = validar_texto(dados.get(campo), rotulo, minimo, maximo, varias_linhas)
 
-        if not valor:
-            erros.append(f"O campo {campo} é obrigatório.")
-        elif len(valor) > limite:
-            erros.append(f"O campo {campo} deve ter no máximo {limite} caracteres.")
-
-        receita[campo] = valor
+        if erro:
+            erros.append(erro)
+        else:
+            receita[campo] = valor
 
     if erros:
         return jsonify(erro=" ".join(erros)), 400
@@ -59,4 +78,9 @@ def inserir():
     # O autor vem da sessão, e não do JSON enviado
     novo_id = receita_model.inserir(receita, session["usuario_id"])
 
-    return jsonify(mensagem="Receita cadastrada com sucesso.", id=novo_id), 201
+    # 201 Created, com o endereço da receita criada no cabeçalho Location
+    return (
+        jsonify(mensagem="Receita cadastrada com sucesso.", id=novo_id),
+        201,
+        {"Location": f"/api/receitas/{novo_id}"}
+    )
