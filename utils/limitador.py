@@ -78,7 +78,8 @@ def limitar(maximo, segundos):
 
 
 def limite_geral(maximo, segundos):
-    # Limite que vale para todas as rotas (usado no before_request do app.py)
+    # Limite que vale para todas as rotas (usado no before_request do app.py).
+    # Devolve None quando pode passar: assim o Flask segue para a rota normalmente.
     espera = verificar("geral", maximo, segundos)
 
     if espera:

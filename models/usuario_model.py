@@ -9,9 +9,10 @@ def listar(nome):
     )
 
 
+# O e-mail não é devolvido: o perfil é público e o e-mail é um dado pessoal
 def buscar(usuario_id):
     return consultar(
-        "SELECT id, nome, email FROM usuarios WHERE id = %s",
+        "SELECT id, nome FROM usuarios WHERE id = %s",
         (usuario_id,)
     )
 

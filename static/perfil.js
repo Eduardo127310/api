@@ -13,7 +13,6 @@ async function carregarPerfil() {
     }
 
     document.getElementById("nome").textContent = usuario.nome;
-    document.getElementById("email").textContent = usuario.email;
 
     // As receitas do usuário são outro recurso: /api/usuarios/<id>/receitas
     const respostaReceitas = await fetch("/api/usuarios/" + usuarioId + "/receitas");
